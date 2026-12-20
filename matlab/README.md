@@ -57,7 +57,9 @@ the repository root contains detailed information on the underlying C library as
 well as mathematical description of the supported models and computations. For C
 library builds, MATLAB reference tests, and the current MEX build helper, see
 [``DEVELOPMENT.md``](https://github.com/jonasson2/varmapack/blob/main/DEVELOPMENT.md),
-also in the repository root.
+also in the repository root. The
+[release guide](https://github.com/jonasson2/varmapack/blob/main/RELEASING.md)
+covers testing the MATLAB interface for a release.
 
 For more details of the mathematics, see Kristján Jónasson (2026),
 ["Burn-in-Free Simulation of VARMA Time Series"]

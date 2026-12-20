@@ -78,6 +78,6 @@ The full documentation is at:
 For information about the underlying C library, see the
 [C README](https://github.com/jonasson2/varmapack/blob/main/README.md).
 
-For development builds from source, see:
-
-> https://github.com/jonasson2/varmapack/blob/main/DEVELOPMENT.md
+See the [development guide](https://github.com/jonasson2/varmapack/blob/main/DEVELOPMENT.md)
+for source builds and the [release guide](https://github.com/jonasson2/varmapack/blob/main/RELEASING.md)
+for wheel builds and publication.

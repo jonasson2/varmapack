@@ -16,6 +16,8 @@ start; they are burn-in (or spin-up) free. The package uses Randompack
 (https://arxiv.org/abs/2605.05099), to generate random numbers for the
 simulation. C, Python, R, and MATLAB interfaces are described in the
 respective README files in the GitHub repository.
+For building and testing from source, see [Development](DEVELOPMENT.md).
+Maintainers can start or resume a release using the [release guide](RELEASING.md).
 
 Varmapack is based on a part of Algorithm 878 published in ACM TOMS in 2008
 [Jónasson (2008)](https://doi.org/10.1145/1377603.1377609). That algorithm is

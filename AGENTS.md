@@ -1,7 +1,21 @@
 Always obey the rules below.
 
 Keep local Codex plans in the Git-ignored `codex-plans/` directory.
-Shared release instructions belong in `DEVELOPMENT.md`.
+Shared development and release setup belongs in `DEVELOPMENT.md`.
+Keep the step-by-step release procedure in `RELEASING.md`.
+
+---------------------------
+RELEASES
+---------------------------
+- Start or resume with RELEASING.md on current main. Run
+  scripts/release-status.sh --version X.Y.Z and check the handoff, open
+  PRs, outstanding reports and maintainer email before repeating work.
+- Follow DEVELOPMENT.md for setup. Run scripts/test-all.sh -q during
+  preparation and -c on the clean candidate. Record the tested commit.
+- Publish only to the requested channels. Keep tags and checked artifacts
+  intact. Report links, checksums and outstanding actions or confirmations.
+- Document reusable fixes in the scripts and guide. Follow "After each
+  release" in RELEASING.md when closing a release.
 
 ---------------------------
 CORE C STYLE
@@ -20,19 +34,17 @@ CORE C STYLE
 - Don't use any casts unless necessary
 - Prefer brackets around sizeof argument
 - Never use const unless absolutely necessary
-- Use "size_t len" for the lengths of the drawn vectors in randompack.c and
-    distributions.c.
-- Use "int" for all other index and size variables when bounds are known to be small
+- Use "int" for index and size variables when bounds are known to be small
 - Always use int constants for whole number doubles and let C convert them to double
 
 ---------------------------
 ARCHITECTURE
 ---------------------------
-- Public header: randompack.h
-- Single file build (via includes)
+- Public header: src/varmapack.h
+- C and bundled Fortran sources are listed in src/meson.build
 - Sources under src/, tests live in tests/, examples in examples/
-- Use macros and helpers from randompack_config.h:
--    STRSET, STRSETF, LEN, CLEAR, ALLOC, FREE, min, max
+- Use macros and helpers from varmapack_config.h:
+  STRSET, STRSETF, LEN, CLEAR, ALLOC, FREE, intProduct, sizeProduct
 - Do not manually edit r-package/src or python/src; they are synced from src
   via syncR.sh and syncpy.sh
 - In tests, use utilities declared/defined in TestUtil.h

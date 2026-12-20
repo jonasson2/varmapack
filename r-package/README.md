@@ -24,10 +24,12 @@ installed reference documentation is available through
 `help(package = "varmapack")`. For information about the underlying C
 library, see the [C
 README](https://github.com/jonasson2/varmapack/blob/main/README.md).
+Maintainers should see the [release
+guide](https://github.com/jonasson2/varmapack/blob/main/RELEASING.md).
 
 ## Installation
 
-The package will be installable from CRAN when released:
+Install the package from CRAN with
 
 ``` r
 install.packages("varmapack")

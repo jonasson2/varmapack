@@ -3,6 +3,62 @@
 This file describes local development of the C library and its MATLAB, Python,
 and R interfaces. For ordinary installation, see [README.md](README.md).
 
+For a release, start with [Releases](#releases). The commands below run
+from the repository root on macOS or Linux.
+
+## Fresh checkout
+
+Install Git, rsync, curl, uv, pkg-config, C and Fortran compilers and BLAS
+(Accelerate on macOS, e.g. OpenBLAS development files on Linux). Install
+the R tools below. Use Python 3.11 or newer for the development tools
+and Sphinx. These commands use 3.13 and the build requirements in
+[pyproject.toml](python/pyproject.toml). Activate the same environment
+before every Meson command, including in new shells.
+
+```sh
+uv venv --python 3.13
+. .venv/bin/activate
+uv pip install meson-python meson ninja cython pytest build twine \
+  'numpy>=2,<2.5' 'numpy<2.3; platform_machine == "aarch64"' \
+  'randompack>=0.1.10' -r python/docs/requirements.txt
+```
+
+Use published Randompack releases for each interface. For C and MATLAB the
+following example builds one released tag and installs it in an isolated
+prefix. Choose a current compatible tag and record it. Keep the checkout
+for the MATLAB gateways. Re-export both variables in a new shell.
+
+```sh
+export RANDOMPACK_ROOT="$PWD/nogit/randompack"
+git clone --branch v0.1.12 --depth 1 https://github.com/jonasson2/randompack.git "$RANDOMPACK_ROOT"
+(cd "$RANDOMPACK_ROOT" && meson setup build --buildtype=release \
+  --prefix="$RANDOMPACK_ROOT/install" --libdir=lib && meson install -C build)
+export PKG_CONFIG_PATH="$RANDOMPACK_ROOT/install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pkg-config --atleast-version=0.1.10 randompack
+```
+
+With the R prerequisites installed, configure and test the checkout.
+
+```sh
+meson setup build --buildtype=release
+uv pip install -e python --no-build-isolation
+scripts/test-all.sh -q
+```
+
+The quick run checks version fields, synchronized sources, release and Markdown
+tools, the uv lockfile, the C build and tests, the editable Python package and
+the R package. Run `scripts/test-all.sh -c` for a release candidate. It adds
+200,000-replicate statistical checks, C and Python quickstarts, a local
+R package build and check, a Sphinx build with warnings treated as errors,
+and the public MATLAB MEX tests. The R archive under `build/r-check/`
+is for testing only. Build the submission archive from the release tag.
+It needs `matlab` on PATH, a configured C compiler (`mex -setup C`) and
+the built Randompack checkout above. For other machines use the same
+absolute `RANDOMPACK_ROOT` convention. The tests rebuild the gateways with
+`build_varmapack_mex` and run `test_varmapack` in `matlab/`. See below
+for the separate MATLAB reference fixtures. Run archive checks as described
+in the [release guide](RELEASING.md).
+
 ## C library
 
 ### Configure and build
@@ -118,16 +174,10 @@ meson test -C build AgainstMatlab --print-errorlogs
 
 ### First-time setup
 
-Use a virtual environment in the Varmapack repository root. These commands use
-the current Randompack checkout; replace its path as needed.
+Use the environment from [Fresh checkout](#fresh-checkout).
+To reinstall the editable package after metadata or dependency changes, run
 
 ```sh
-uv venv
-source .venv/bin/activate
-uv pip install meson-python meson ninja cython numpy pytest
-uv pip install -r python/docs/requirements.txt
-uv pip install -e /path/to/randompack/python --no-build-isolation
-scripts/syncpy.sh
 uv pip install -e python --no-build-isolation
 python -c "import varmapack; print(varmapack.__file__)"
 ```
@@ -177,9 +227,16 @@ make open
 
 ## R package
 
-The R package in `r-package/` depends on the current Randompack R package.
-Install that package first, then synchronize and install Varmapack from the
-repository root:
+Install R (>= 4.0), its development toolchain, Pandoc and LaTeX for the PDF
+manual. Use the published Randompack R package (>= 0.1.10). Install
+dependencies into the library used by each R version you test with.
+
+```sh
+Rscript --vanilla -e 'install.packages(c("randompack", "R6", "testthat", "knitr", "rmarkdown", "devtools", "pkgload"), repos="https://cloud.r-project.org")'
+Rscript --vanilla -e 'stopifnot(packageVersion("randompack") >= "0.1.10", packageVersion("testthat") >= "3.0.0")'
+```
+
+To install the development package locally, run
 
 ```sh
 scripts/syncR.sh
@@ -214,14 +271,11 @@ The C sources are canonical. `scripts/syncpy.sh` and `scripts/syncR.sh` copy
 them to the Python and R package trees respectively. Run the relevant script
 before building or testing an interface after changing `src/`.
 
-Set the shared C, Python, and R package version with:
-
-```sh
-scripts/set_version.sh 0.1.0
-```
-
-The script updates `VERSION`, the C library version, Python package metadata,
-and `r-package/DESCRIPTION`.
+Edit the root README in `README.in` and run `scripts/generate-readme.sh`.
+The R README is generated from `r-package/README.Rmd`. Check the shared
+version and source snapshots without modifying them with
+`python3 scripts/release.py check`. For a version change use
+`scripts/set_version.sh "$version"` as described in the release guide.
 
 ## Benchmarking
 
@@ -261,100 +315,10 @@ All benchmark programs accept `-h` for workload and timing options.
 
 ## Releases
 
-### 1. Prepare the candidate
-
-Work from the repository root. Set `version` to the intended release, verify
-the required Randompack versions are published on PyPI and CRAN, and update
-`CHANGELOG.md`, `r-package/NEWS.md`, and the Python lockfile as needed.
-
-```sh
-scripts/set_version.sh "$version"   # only if a bump is needed
-scripts/syncpy.sh
-scripts/syncR.sh
-scripts/generate-readme.sh
-Rscript -e 'devtools::document("r-package")'
-Rscript -e 'devtools::build_readme("r-package")'
-git diff --check
-```
-
-Commit the candidate and test from a clean checkout against published dependencies:
-C, Python, R, the MATLAB bindings, and the documentation examples affected by
-the release. Push the tested commit. Keep release-specific SHAs, run links,
-tarball checksums, and outstanding results in the local `codex-plans/PUBLISH.md`.
-
-### 2. Verify and publish on GitHub
-
-Dispatch a trial build on the candidate branch, for example
-`gh workflow run python-wheels.yml --ref main -f build='cp313-*'`.
-Choose a supported selector from the current [wheel workflow](.github/workflows/python-wheels.yml);
-that file defines the platforms, runners, and any per-job overrides.
-Use `gh run view "$trial_run" --json headSha,conclusion,jobs` to verify the SHA
-and that every expected job passed. If a fix is needed, push it and repeat.
-
-Tag the **tested SHA**, not whatever `main` points to later:
-
-```sh
-git tag -a "v$version" "$sha" -m "Varmapack $version"
-git push origin "refs/tags/v$version"
-gh release create "v$version" --verify-tag --title "Varmapack $version" --notes-file "$notes"
-```
-
-Use the version's changelog entry for `$notes`. Publishing the GitHub release,
-not pushing the tag alone, starts the full wheel matrix. This does not upload to PyPI.
-
-### 3. Publish to PyPI
-
-Wait for the full **release** run to pass and verify its SHA against the tag.
-From a clean checkout of that tag, using a Python environment with `build` and
-`twine` installed, collect the artifacts in a fresh directory:
-
-```sh
-work=$(mktemp -d)
-mkdir "$work/dist"
-python -m build --sdist --outdir "$work/dist" python/
-gh run download "$release_run" --pattern 'wheels-*' --dir "$work/wheels"
-find "$work/wheels" -name '*.whl' -exec cp {} "$work/dist/" \;
-python -m twine check "$work"/dist/*
-```
-
-Verify the directory contains one sdist and a wheel for every supported target;
-`twine check` does not check matrix completeness. Upload to TestPyPI, then
-smoke-test in a fresh environment. Install runtime dependencies from regular
-PyPI (see [pyproject.toml](python/pyproject.toml)) and only Varmapack from TestPyPI:
-
-```sh
-python -m twine upload --repository testpypi "$work"/dist/*
-python -m venv "$work/smoke"
-"$work/smoke/bin/python" -m pip install numpy randompack
-"$work/smoke/bin/python" -m pip install --index-url https://test.pypi.org/simple/ \
-    --no-deps --only-binary=:all: "varmapack==$version"
-"$work/smoke/bin/python" -m pip check
-"$work/smoke/bin/python" -I -c 'import numpy as np, varmapack as vp; np.testing.assert_allclose(vp.cov2corr(np.eye(2)), np.eye(2))'
-```
-
-Only after the smoke test passes, upload the **unchanged** files with
-`python -m twine upload "$work"/dist/*`. See the [PyPA publishing guide](https://packaging.python.org/en/latest/tutorials/packaging-projects/) for current authentication instructions.
-
-### 4. Submit to CRAN
-
-This can proceed independently of the Python wheels. Check the current
-[CRAN submission policy](https://cran.r-project.org/web/packages/policies.html#Submission)
-before building. Use current R-release or R-patched for the build, and current
-R-devel for the check; set the two variables below to the respective executables.
-
-```sh
-"$R_RELEASE" CMD build r-package
-"$R_DEVEL" CMD check --as-cran "varmapack_${version}.tar.gz"
-```
-
-Keep that tarball and its SHA-256. For native-code changes, check the same
-archive on Windows R-devel even for a package update. A [Win-Builder](https://win-builder.r-project.org/)
-upload is **pending**, not a pass: retrieve `00check.log` from the link emailed
-to the package maintainer. A delayed report holds up CRAN, not GitHub or PyPI;
-a defect in shared code warrants reassessing all affected builds.
-
-Record results, any explained notes, and reverse-dependency checks in
-`r-package/cran-comments.md`. Resolve errors, warnings, and significant notes.
-If the tarball is rebuilt, recheck the new file. Submit the exact checked
-archive through the [CRAN form](https://cran.r-project.org/submit.html) and
-confirm the maintainer email.
+Use [RELEASING.md](RELEASING.md) on current main to start or resume.
+Run `scripts/release-status.sh --version X.Y.Z` first. Prepare a clean
+candidate using [Fresh checkout](#fresh-checkout) and run
+`scripts/test-all.sh -c` before the GitHub trial. Keep the tested SHA,
+review links, checksums and pending confirmations in the shared handoff
+described in the guide. A new maintainer must be able to retrieve the exact
+checked archives without access to the previous checkout.

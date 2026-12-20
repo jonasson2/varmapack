@@ -1,6 +1,13 @@
 # Varmapack Changelog
 
-## 0.2.0 (unreleased)
+## Unreleased
+
+- Added a release guide and scripts for checking release status, resuming
+  version changes, testing a candidate and verifying Python distributions.
+- Source synchronization now detects changes even when file sizes and
+  modification times match.
+
+## 0.2.0
 
 - Added stationary Ornstein-Uhlenbeck (OU) and Slepian-based models that
   generalize VAR(1) and VMA(1), respectively, to unevenly spaced observation times.
