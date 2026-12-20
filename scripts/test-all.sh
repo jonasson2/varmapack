@@ -2,16 +2,27 @@
 # Run in the activated development environment described in DEVELOPMENT.md.
 set -eu
 cd "$(dirname "$0")/.."
+
+test_matlab() {
+  export RANDOMPACK_ROOT VARMAPACK_ROOT="$PWD"
+  matlab -batch "cd(getenv('VARMAPACK_ROOT')); addpath(fullfile(pwd,'matlab')); \
+    build_varmapack_mex(getenv('RANDOMPACK_ROOT')); test_varmapack"
+}
+
 case "$*" in
-  ""|-q) full=no ;;
-  -c) full=yes ;;
-  *) echo "Usage: $0 [-q (quick) | -c (comprehensive)]" >&2; exit 2 ;;
+  ""|-q) mode=quick ;;
+  "-c --no-matlab") mode=split ;;
+  -c|--matlab-only)
+    : "${RANDOMPACK_ROOT:?Set RANDOMPACK_ROOT to a built Randompack release checkout}"
+    test -d "$RANDOMPACK_ROOT/build/src" || exit 1
+    if [ "$1" = --matlab-only ]; then
+      ninja -C build
+      test_matlab
+      exit 0
+    fi
+    mode=full ;;
+  *) echo "Usage: $0 [-q | -c [--no-matlab] | --matlab-only]" >&2; exit 2 ;;
 esac
-if [ "$full" = yes ]; then
-  : "${RANDOMPACK_ROOT:?Set RANDOMPACK_ROOT to a built Randompack release checkout}"
-  test -d "$RANDOMPACK_ROOT/build/src" || exit 1
-  export RANDOMPACK_ROOT
-fi
 
 python3 scripts/release.py check
 python3 tests/test_release.py
@@ -30,7 +41,7 @@ PY
 python3 -m pytest -q python/tests
 Rscript --vanilla -e 'testthat::test_local("r-package", reporter="summary", stop_on_failure=TRUE)'
 
-if [ "$full" = yes ]; then
+if [ "$mode" != quick ]; then
   (cd build/tests && ./RunTests -C -v)
   build/examples/QuickStart
   python3 python/examples/quickstart.py
@@ -45,6 +56,9 @@ if [ "$full" = yes ]; then
   cp -R python/examples "$docs/"
   rsync -a --exclude=_build python/docs/ "$docs/docs/"
   python3 -m sphinx -W -q -E -b html "$docs/docs" build/docs
-  export VARMAPACK_ROOT="$PWD"
-  matlab -batch "cd(getenv('VARMAPACK_ROOT')); addpath(fullfile(pwd,'matlab')); build_varmapack_mex(getenv('RANDOMPACK_ROOT')); test_varmapack"
+  if [ "$mode" = split ]; then
+    echo "MATLAB pending. Run scripts/test-all.sh --matlab-only at the same commit."
+  else
+    test_matlab
+  fi
 fi

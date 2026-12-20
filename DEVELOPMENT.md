@@ -8,8 +8,9 @@ from the repository root on macOS or Linux.
 
 ## Fresh checkout
 
-Install Git, rsync, curl, uv, pkg-config, C and Fortran compilers and BLAS
-(Accelerate on macOS, e.g. OpenBLAS development files on Linux). Install
+Install Git, rsync, curl, uv, pkg-config, C, C++ and Fortran compilers and
+BLAS (Accelerate on macOS, e.g. OpenBLAS development files on Linux).
+Randompack's default build uses C++ for its tests. Install
 the R tools below. Use Python 3.11 or newer for the development tools
 and Sphinx. These commands use 3.13 and the build requirements in
 [pyproject.toml](python/pyproject.toml). Activate the same environment
@@ -52,12 +53,23 @@ the R package. Run `scripts/test-all.sh -c` for a release candidate. It adds
 R package build and check, a Sphinx build with warnings treated as errors,
 and the public MATLAB MEX tests. The R archive under `build/r-check/`
 is for testing only. Build the submission archive from the release tag.
-It needs `matlab` on PATH, a configured C compiler (`mex -setup C`) and
-the built Randompack checkout above. For other machines use the same
-absolute `RANDOMPACK_ROOT` convention. The tests rebuild the gateways with
-`build_varmapack_mex` and run `test_varmapack` in `matlab/`. See below
-for the separate MATLAB reference fixtures. Run archive checks as described
-in the [release guide](RELEASING.md).
+
+The MATLAB tests need `matlab` on PATH, a configured C compiler
+(`mex -setup C`) and the built Randompack checkout above. They rebuild
+the public gateways with `build_varmapack_mex` and run `test_varmapack`.
+The [reference fixtures](#matlab-reference-implementation) are separate.
+
+To split testing, run `scripts/test-all.sh -c --no-matlab` on the first
+host. On the MATLAB host check out the same commit, build the same Randompack
+release as above, set both environment variables and run
+
+```sh
+meson setup build --buildtype=release
+scripts/test-all.sh --matlab-only
+```
+
+The MATLAB host needs only the native build tools, Meson, Ninja and MATLAB.
+Both runs must pass.
 
 ## C library
 
@@ -245,8 +257,9 @@ R CMD INSTALL --preclean r-package
 
 `syncR.sh` copies the C source snapshot to `r-package/src/` and regenerates the
 mathematical-description vignette include from `python/docs/math.md`. Run it
-after every change to `src/` before rebuilding the R package. Do not edit the
-synchronized files in `r-package/src/` directly.
+after every change to `src/` before rebuilding the R package. Edit shared
+sources in `src/`. The R-specific files `init.c`, `varmapack_R.c`,
+`RandompackRGateway.h` and `Makevars.in` are maintained in `r-package/src/`.
 
 Run the R tests and package check with:
 
@@ -317,8 +330,8 @@ All benchmark programs accept `-h` for workload and timing options.
 
 Use [RELEASING.md](RELEASING.md) on current main to start or resume.
 Run `scripts/release-status.sh --version X.Y.Z` first. Prepare a clean
-candidate using [Fresh checkout](#fresh-checkout) and run
-`scripts/test-all.sh -c` before the GitHub trial. Keep the tested SHA,
+candidate using [Fresh checkout](#fresh-checkout) and complete all checks
+including MATLAB before the GitHub trial. Keep the tested SHA,
 review links, checksums and pending confirmations in the shared handoff
 described in the guide. A new maintainer must be able to retrieve the exact
 checked archives without access to the previous checkout.

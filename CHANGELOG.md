@@ -4,6 +4,8 @@
 
 - Added a release guide and scripts for checking release status, resuming
   version changes, testing a candidate and verifying Python distributions.
+- Release checks now protect Python and R checksum files against interrupted
+  writes and support running MATLAB tests on a separate host.
 - Source synchronization now detects changes even when file sizes and
   modification times match.
 

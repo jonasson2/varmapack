@@ -12,6 +12,7 @@ RELEASES
   PRs, outstanding reports and maintainer email before repeating work.
 - Follow DEVELOPMENT.md for setup. Run scripts/test-all.sh -q during
   preparation and -c on the clean candidate. Record the tested commit.
+  For split testing, record both passes at that commit per RELEASING.md.
 - Publish only to the requested channels. Keep tags and checked artifacts
   intact. Report links, checksums and outstanding actions or confirmations.
 - Document reusable fixes in the scripts and guide. Follow "After each
@@ -45,8 +46,9 @@ ARCHITECTURE
 - Sources under src/, tests live in tests/, examples in examples/
 - Use macros and helpers from varmapack_config.h:
   STRSET, STRSETF, LEN, CLEAR, ALLOC, FREE, intProduct, sizeProduct
-- Do not manually edit r-package/src or python/src; they are synced from src
-  via syncR.sh and syncpy.sh
+- Edit shared sources only in src. Refresh copies in r-package/src and
+  python/src with syncR.sh and syncpy.sh. Maintain the R-specific init.c,
+  varmapack_R.c, RandompackRGateway.h and Makevars.in in r-package/src.
 - In tests, use utilities declared/defined in TestUtil.h
 - Meson/Ninja drive builds
 

@@ -170,16 +170,20 @@ def trial():
     passed_run("main", commit, "workflow_dispatch")
 
 
-def wheel_status(version):
-    if not tagged_commit(version, optional=True):
-        return "no local tag"
+def tag_and_wheel_status(version, local):
+    ref = output("gh", "api", f"repos/{REPO}/git/matching-refs/tags/v{version}",
+                 "--jq", f'.[] | select(.ref=="refs/tags/v{version}") | .ref')
+    if not ref:
+        return "local tag only" if local else "no tag"
+    if not local:
+        return f"{ref}, no local tag"
     commit = verified_tag(version)
     rows = []
     for event in ("release", "workflow_dispatch"):
         row = latest_run("v" + version, commit, event)
         if row:
             rows.append(f"{event} {row['conclusion'] or row['status']} {row['url']}")
-    return ", ".join(rows) or "no runs"
+    return f"{ref}, " + (", ".join(rows) or "no runs")
 
 
 def github_status(version):
@@ -207,21 +211,18 @@ def status(version):
     print("Local VERSION:", local_version())
     print("Working tree:", output("git", "status", "--short", "--branch"))
     print("HEAD:", output("git", "rev-parse", "HEAD"))
-    print("Local tag:", tagged_commit(version, optional=True) or "absent")
+    local = tagged_commit(version, optional=True)
+    print("Local tag:", local or "absent")
     out = release_dir(version)
     print("Local artifacts:", out)
     if out.is_dir():
         print("Contents:", ", ".join(sorted(p.name for p in out.iterdir())) or "empty")
     checks = {
         "Upstream main": lambda: upstream_commit("heads/main"),
-        "Upstream tag": lambda: output("gh", "api", f"repos/{REPO}/git/matching-refs/"
-                                       f"tags/v{version}", "--jq",
-                                       f'.[] | select(.ref=="refs/tags/v{version}") | .ref')
-                                or "absent",
+        f"Tag/wheels v{version}": lambda: tag_and_wheel_status(version, local),
         f"GitHub v{version}": lambda: github_status(version),
         "Open PRs": lambda: output("gh", "pr", "list", "-R", REPO, "--json", "url",
                                    "--jq", ".[].url") or "none",
-        f"Wheels v{version}": lambda: wheel_status(version),
         "TestPyPI": lambda: registry("testpypi", version),
         "PyPI": lambda: registry("pypi", version),
         "CRAN": cran,
@@ -311,33 +312,42 @@ def wheels(version, manual=False):
     print("Verified wheel coverage in", dest)
 
 
-def check_dist(version, record=False, index=None):
-    out = release_dir(version)
-    files = sorted((out / "wheels").iterdir())
-    check_wheels(files, version, {platform for _, platform, _ in MATRIX.values()})
+def check_manifest(sums, files, record):
     lines = []
     hashes = {}
-    for path in [out / f"varmapack-{version}.tar.gz", *files]:
+    for path in files:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         hashes[path.name] = digest
-        lines.append(f"{digest}  {path.relative_to(out).as_posix()}\n")
-    sums = out / "SHA256SUMS"
+        lines.append(f"{digest}  {path.relative_to(sums.parent).as_posix()}\n")
+    content = "".join(lines)
     if record:
-        with sums.open("x", encoding="utf-8") as stream:
-            stream.writelines(lines)
+        # Publish only a complete file, without replacing an existing manifest.
+        with tempfile.TemporaryDirectory(dir=sums.parent) as tmp:
+            staged = Path(tmp) / sums.name
+            staged.write_text(content, encoding="utf-8")
+            os.link(staged, sums)
         print("Recorded", sums)
-    elif sums.read_text(encoding="utf-8") != "".join(lines):
+    elif sums.read_text(encoding="utf-8") != content:
         raise ValueError(f"Distributions differ from {sums}")
     else:
         print("Verified", sums)
+    return hashes
+
+
+def check_dist(version, record=False, index=None):
+    out = release_dir(version)
+    wheel_files = sorted((out / "wheels").iterdir())
+    check_wheels(wheel_files, version, {platform for _, platform, _ in MATRIX.values()})
+    files = [out / f"varmapack-{version}.tar.gz", *wheel_files]
+    hashes = check_manifest(out / "SHA256SUMS", files, record)
     if index:
         data = json.loads(read(f"{INDEXES[index]}/pypi/varmapack/{version}/json"))
         remote = {item["filename"]: item["digests"]["sha256"] for item in data["urls"]}
         if any(hashes.get(k) != v for k, v in remote.items()):
             raise ValueError(f"Unexpected file or differing digest on {index}")
-        missing = sorted(hashes.keys() - remote.keys())
+        missing = [str(path) for path in files if path.name not in remote]
         if missing:
-            raise ValueError(f"Missing on {index}: " + ", ".join(missing))
+            raise ValueError(f"Missing on {index}:\n" + "\n".join(missing))
         print("Verified all files on", index)
 
 
@@ -352,16 +362,17 @@ def main():
     commands.add_parser("set-version").add_argument("new", type=version_number)
     commands.add_parser("check-trial")
     actions = {"status": status, "dispatch": dispatch}
-    for name in (*actions, "wheels", "check-dist"):
+    for name in (*actions, "wheels", "check-dist", "check-r"):
         command = commands.add_parser(name)
         command.add_argument("--version", type=version_number, help="defaults to VERSION")
         if name == "wheels":
             command.add_argument("--manual", action="store_true",
                                  help="use the latest manual build on the tag")
-        if name == "check-dist":
+        if name in ("check-dist", "check-r"):
             group = command.add_mutually_exclusive_group()
-            group.add_argument("--record", action="store_true", help="create SHA256SUMS")
-            group.add_argument("--index", choices=INDEXES, help="also verify remote files")
+            group.add_argument("--record", action="store_true", help="create the manifest")
+            if name == "check-dist":
+                group.add_argument("--index", choices=INDEXES, help="verify remote files")
     args = parser.parse_args()
     if args.command in ("set-version", "check"):
         versions(local_version(), getattr(args, "new", None))
@@ -371,6 +382,11 @@ def main():
     version = args.version or local_version()
     if args.command == "check-dist":
         return check_dist(version, args.record, args.index)
+    if args.command == "check-r":
+        out = release_dir(version)
+        archive = out / f"varmapack_{version}.tar.gz"
+        check_manifest(out / "R-SHA256SUMS", [archive], args.record)
+        return
     if args.command == "wheels":
         return wheels(version, args.manual)
     return actions[args.command](version)

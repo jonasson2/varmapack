@@ -92,7 +92,7 @@ class Versions(unittest.TestCase):
 
     def test_untagged(self):
         subprocess.run(["git", "init", "-q"], check=True)
-        self.assertEqual(release.wheel_status(self.new), "no local tag")
+        self.assertIsNone(release.tagged_commit(self.new, optional=True))
         with self.assertRaisesRegex(ValueError, "Missing local tag"):
             release.tagged_commit(self.new)
 
@@ -116,6 +116,16 @@ class Wheels(unittest.TestCase):
                         databaseId=42, conclusion="success", url="run-url")
         self.jobs = [dict(name=job, conclusion="success")
                      for job, _, _ in release.MATRIX.values()]
+
+    def test_local_tag_only(self):
+        with patch.object(release, "output", return_value="") as lookup, \
+             patch.object(release, "verified_tag") as verify:
+            self.assertEqual(release.tag_and_wheel_status(self.version, "abc"),
+                             "local tag only")
+            verify.assert_not_called()
+            lookup.side_effect = subprocess.CalledProcessError(1, "gh")
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.tag_and_wheel_status(self.version, "abc")
 
     def test_wrong_tag_commit_or_event(self):
         for key in ("headSha", "headBranch", "event"):
@@ -178,6 +188,22 @@ class Wheels(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "existing"):
                 release.wheels(self.version)
 
+    def test_interrupted_manifest_is_retryable(self):
+        def interrupt(path, content, **kwargs):
+            path.write_bytes(content[:8].encode())
+            raise KeyboardInterrupt()
+
+        self.out.mkdir(parents=True)
+        sums = self.out / "R-SHA256SUMS"
+        archive = self.out / "varmapack_1.2.3.tar.gz"
+        archive.write_bytes(b"candidate")
+        with patch.object(Path, "write_text", interrupt), self.assertRaises(KeyboardInterrupt):
+            release.check_manifest(sums, [archive], record=True)
+        self.assertEqual(list(self.out.iterdir()), [archive])
+        release.check_manifest(sums, [archive], record=True)
+        release.check_manifest(sums, [archive], record=False)
+        self.assertTrue(sums.read_text().endswith("  varmapack_1.2.3.tar.gz\n"))
+
     def test_original_files_required_for_upload(self):
         with patch.object(release, "verified_tag", return_value="abc"), \
              patch.object(release, "passed_run", return_value="42"), \
@@ -187,11 +213,14 @@ class Wheels(unittest.TestCase):
         sdist.touch()
         release.check_dist(self.version, record=True)
         release.check_dist(self.version)
-        digest = (self.out / "SHA256SUMS").read_text().split()[0]
-        item = {"filename": sdist.name, "digests": {"sha256": digest}}
+        digest, path = (self.out / "SHA256SUMS").read_text().splitlines()[1].split()
+        item = {"filename": Path(path).name, "digests": {"sha256": digest}}
         with patch.object(release, "read", return_value=json.dumps({"urls": [item]})), \
-             self.assertRaisesRegex(ValueError, "Missing on testpypi"):
+             self.assertRaisesRegex(ValueError, "Missing on testpypi") as error:
             release.check_dist(self.version, index="testpypi")
+        missing = str(error.exception).splitlines()[1:]
+        self.assertEqual(set(missing), {str(sdist)} | {
+            str(p) for p in (self.out / "wheels").iterdir() if p.name != item["filename"]})
         item["digests"]["sha256"] = "wrong"
         with patch.object(release, "read", return_value=json.dumps({"urls": [item]})), \
              self.assertRaisesRegex(ValueError, "differing digest"):
