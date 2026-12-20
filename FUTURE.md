@@ -11,3 +11,9 @@
 - Fit VARMA and VARMAX models by maximum likelihood.
 - Use an iterative ARPACK spectral-radius computation for sufficiently large
   companion matrices, retaining LAPACK DGEEV for small models and as a fallback.
+- Consider a univariate `ARMAModel` backed by the existing VARMA engine.
+  Accept AR and MA coefficient lists and a scalar innovation variance; either
+  list can be omitted for a pure AR or MA model. Return one autocovariance per
+  lag and simulations shaped `(nrep, n)`, leaving existing model APIs unchanged.
+  Consider analogous univariate interfaces for the continuous-time OU and
+  Slepian models.
